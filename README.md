@@ -1,0 +1,84 @@
+# Advisor for OpenClaw 2026.12.1
+
+Advisor watches user-triggered agent work, including subagent runs. When a review
+is due, it waits for outstanding tools to finish. A reviewer can reply
+`NO_CHANGE` or offer one short `CORRECTION` to the active run. Later reviews in
+the same run see the last delivered correction. A new user turn, the end of a
+run, a session reset, or plugin shutdown cancels the corresponding review.
+
+This standalone plugin uses the bundled plugin ID, `advisor`. With the default
+settings, it forks the session on its own model. Set `config.model` to review
+through `api.runtime.llm.complete` with the reviewed agent's identity. This lets
+a session use a separate reviewer when its model cannot handle a review fork.
+
+## Configuration
+
+Build the plugin with `pnpm install` and `pnpm run build`. Add its absolute
+directory to `plugins.load.paths` to select it ahead of the bundled copy, keeping
+any existing paths. Advisor is disabled by default. This example enables it and
+allows a single independent review model. Replace the path and both model
+references with values from your installation.
+
+```json
+{
+  "plugins": {
+    "load": { "paths": ["/absolute/path/to/extensions/advisor"] },
+    "entries": {
+      "advisor": {
+        "enabled": true,
+        "hooks": {
+          "allowConversationAccess": true,
+          "allowPromptModification": true
+        },
+        "llm": {
+          "allowModelOverride": true,
+          "allowAgentIdOverride": true,
+          "allowedModels": ["bifrost/gpt-6.2-sol"]
+        },
+        "config": {
+          "everyToolCalls": 0,
+          "everyMinutes": 20,
+          "model": "bifrost/gpt-6.2-sol",
+          "thinking": "low"
+        }
+      }
+    }
+  }
+}
+```
+
+The `llm` permissions belong beside `config`. They let Advisor select the model
+and retain the reviewed agent as the credential owner. Include the configured
+model in `allowedModels`. An independent review failure is logged and ends that
+review without a session fork.
+
+| Setting              | Behavior                                                                                                                                     |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `everyToolCalls`     | Review after this many tool calls (0–1,000). The default of 0 disables the count trigger.                                                    |
+| `everyMinutes`       | Review after this many minutes of active work, checked at tool events (0–1,440, default 20). Set to 0 to disable the time trigger.           |
+| `reviewInstructions` | Guidance for recognizing work that has gone off course, up to 4,000 characters. Blank uses the built-in guidance.                            |
+| `model`              | Optional `provider/model` for independent reviews. Omit for the bundled session-fork behavior.                                               |
+| `thinking`           | Optional reasoning level for the independent model, from `off` through `ultra`, including `adaptive`. The session fork ignores this setting. |
+
+Changes to `model`, `thinking`, and `reviewInstructions` apply to the next review.
+Independent reviews skip turns routed via `sessions_send`. They send the current
+request (up to 6,000 characters), the first available user entry from the latest
+300 messages, and recent text and tool activity, all within 60,000 characters.
+Earlier instructions and long tool results may be absent. Logs include token
+usage, cancellation reasons, and whether a correction reached the run.
+
+The independent review design is adapted from
+[OpenClaw PR #196242](https://github.com/openclaw/openclaw/pull/196242) at
+`cfd89afbe771bfdbc69cf5c7be203a2cd85e327f`. The lifecycle and fork behavior
+follow upstream Advisor at `afd3e8d9ad80d405bd9e8333deb92cacfea60225`.
+
+## Local verification
+
+```sh
+pnpm install
+pnpm run typecheck
+pnpm run build
+pnpm test
+pnpm run test:plugin-loader
+pnpm exec prettier --check .
+```
