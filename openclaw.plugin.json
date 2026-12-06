@@ -70,5 +70,5 @@
       "help": "Optional reasoning effort for the independent review model. Changes apply to the next review."
     }
   },
-  "version": "2026.12.1"
+  "version": "2026.12.2"
 }

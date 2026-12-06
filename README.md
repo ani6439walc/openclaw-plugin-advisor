@@ -1,4 +1,4 @@
-# Advisor for OpenClaw 2026.12.1
+# Advisor for OpenClaw 2026.12.2
 
 Advisor watches user-triggered agent work, including subagent runs. When a review
 is due, it waits for outstanding tools to finish. A reviewer can reply
