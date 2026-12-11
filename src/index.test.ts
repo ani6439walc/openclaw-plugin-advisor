@@ -566,15 +566,52 @@ it("resets counters on a new user turn and releases session state on lifecycle e
   await run.tool(1, "run-2");
 });
 
-it("evicts oldest idle sessions when exceeding capacity", async () => {
-  const run = await startAdvisor(2);
-  for (let i = 0; i < 505; i++) {
+it("evicts oldest idle session while preserving sessions with pending tools", async () => {
+  const run = await startAdvisor(1);
+  // Start with run-1 ended so the map starts empty.
+  await run.send("lifecycle", "end", {}, 0);
+  // Session 0: has an in-flight tool (must NOT be evicted).
+  await run.admit("cap-0", "user", "agent:main:session-0");
+  await run.send("lifecycle", "start", {}, undefined, "cap-0");
+  await run.send("tool", "start", { toolCallId: "inflight-0" }, undefined, "cap-0");
+  // Session 1: idle (no pending tools, no review) -> oldest evictable candidate.
+  await run.admit("cap-1", "user", "agent:main:session-1");
+  await run.send("lifecycle", "start", {}, undefined, "cap-1");
+  // Fill remaining 498 slots (total = 500).
+  for (let i = 2; i < 500; i++) {
     const runId = `cap-${i}`;
     await run.admit(runId, "user", `agent:main:session-${i}`);
     await run.send("lifecycle", "start", {}, undefined, runId);
   }
-  await run.tool(0, "cap-504");
-  await run.tool(1, "cap-504");
+  // 501st session evicts idle session-1, NOT busy session-0.
+  await run.admit("cap-500", "user", "agent:main:session-500");
+  await run.send("lifecycle", "start", {}, undefined, "cap-500");
+  // Evicted session-1 no longer triggers a review.
+  await run.tool(0, "cap-1");
+  // Busy session-0 was preserved and triggers its review when its pending tool completes.
+  await run.send("tool", "result", { toolCallId: "inflight-0" }, 1, "cap-0");
+  // Newly admitted session-500 is tracked and triggers its review.
+  await run.tool(2, "cap-500");
+});
+
+it("enforces MAX_SESSIONS strictly by skipping tracking when all 500 sessions are busy", async () => {
+  const run = await startAdvisor(1);
+  await run.send("lifecycle", "end", {}, 0);
+  for (let i = 0; i < 500; i++) {
+    const runId = `busy-${i}`;
+    await run.admit(runId, "user", `agent:main:busy-${i}`);
+    await run.send("lifecycle", "start", {}, undefined, runId);
+    await run.send("tool", "start", { toolCallId: `busy-call-${i}` }, undefined, runId);
+  }
+  // 501st session cannot evict any busy session, so it is not tracked.
+  await run.admit("busy-500", "user", "agent:main:busy-500");
+  await run.send("lifecycle", "start", {}, undefined, "busy-500");
+  expect(run.warn).toHaveBeenCalledWith(
+    "advisor: session capacity (500) reached; skipping tracking for session agent:main:busy-500",
+  );
+  await run.tool(0, "busy-500");
+  // Existing busy session-0 remains intact and still triggers on completion.
+  await run.send("tool", "result", { toolCallId: "busy-call-0" }, 1, "busy-0");
 });
 
 it("logs a warning without crashing when steerActiveRun rejects", async () => {

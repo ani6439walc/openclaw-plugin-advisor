@@ -438,16 +438,17 @@ export default definePluginEntry({
       maybeReview(run);
     }
 
-    function evictOldestIdleSession() {
+    function ensureSessionCapacity(): boolean {
       if (sessions.size < MAX_SESSIONS) {
-        return;
+        return true;
       }
       for (const [key, existing] of sessions) {
-        if (!existing.review) {
+        if (!existing.review && existing.pending.size === 0) {
           sessions.delete(key);
-          return;
+          return true;
         }
       }
+      return false;
     }
 
     function forget(reason: string, sessionKey?: string) {
@@ -539,7 +540,13 @@ export default definePluginEntry({
           // A new user turn makes advice and counters from the previous turn stale.
           cancelReview(session, "new_user_turn");
           sessions.delete(run.sessionKey);
-          evictOldestIdleSession();
+          ctx.setRunContext(RUN_CONTEXT_NAMESPACE, { ...run, armed: true });
+          if (!ensureSessionCapacity()) {
+            api.logger.warn(
+              `advisor: session capacity (${MAX_SESSIONS}) reached; skipping tracking for session ${run.sessionKey}`,
+            );
+            return;
+          }
           sessions.set(run.sessionKey, {
             turns: 0,
             toolCalls: 0,
@@ -547,7 +554,6 @@ export default definePluginEntry({
             roundActive: false,
             pending: new Set(),
           });
-          ctx.setRunContext(RUN_CONTEXT_NAMESPACE, { ...run, armed: true });
         }
         if (event.stream === "tool" && (phase === "start" || phase === "result")) {
           const session = sessions.get(run.sessionKey);
