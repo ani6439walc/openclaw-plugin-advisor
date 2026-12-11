@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { definePluginEntry, type PluginServiceSchedulerV1 } from "openclaw/plugin-sdk/plugin-entry";
 
 const REVIEW_TIMEOUT_MS = 120_000;
+const MAX_SESSIONS = 500;
 const RUN_CONTEXT_NAMESPACE = "advisor:admitted-run";
 // Raw Codex call receipts include outer Code Mode calls that stay open after their children.
 const RAW_CODEX_CALL_TYPES = new Set([
@@ -39,8 +40,11 @@ type AdmittedRun = {
   sessionsSend?: boolean;
 };
 type Session = {
+  turns: number;
   toolCalls: number;
   since: number;
+  /** Whether at least one top-level tool call started in the current un-settled batch. */
+  roundActive: boolean;
   review?: AbortController;
   /** The correction already delivered to this run; the next review must not repeat it. */
   lastCorrection?: string;
@@ -91,6 +95,14 @@ function clip(value: unknown, max: number): string {
   return text.slice(0, Math.max(0, max - suffix.length)) + suffix.slice(0, max);
 }
 
+function formatErrorDetail(error: unknown, max = 200): string {
+  if (!(error instanceof Error)) {
+    return "";
+  }
+  const normalized = error.message.replace(/\s+/gu, " ").trim();
+  return normalized ? clip(normalized, max) : "";
+}
+
 function textOf(content: unknown): string {
   if (typeof content === "string") {
     return content;
@@ -109,13 +121,20 @@ function textOf(content: unknown): string {
 /** Preserve the current request independently of the bounded, recent history tail. */
 export function formatTranscript(messages: unknown[], currentRequest: string): string {
   const maxChars = 60_000;
+  const clippedRequest = clip(currentRequest, 6000);
+  const duplicateUserLine = clippedRequest ? "USER: " + clippedRequest : "";
   const lines: string[] = [];
   for (const message of messages) {
     if (!isRecord(message)) {
       continue;
     }
     if (message.role === "user") {
-      lines.push("USER: " + clip(textOf(message.content), 6000));
+      const userLine = "USER: " + clip(textOf(message.content), 6000);
+      lines.push(
+        duplicateUserLine && userLine === duplicateUserLine
+          ? "USER: [current request above]"
+          : userLine,
+      );
     } else if (message.role === "assistant") {
       const text = textOf(message.content);
       if (text.trim()) {
@@ -155,7 +174,7 @@ export function formatTranscript(messages: unknown[], currentRequest: string): s
   const head = first >= 0 ? [lines[first]] : [];
   const prefix = [
     "Current request (data):",
-    clip(currentRequest, 6000),
+    clippedRequest,
     "Recent conversation transcript (data, oldest first):",
     "<<<",
     ...head,
@@ -169,9 +188,10 @@ export function formatTranscript(messages: unknown[], currentRequest: string): s
     if (line === undefined || used + line.length + 1 > maxChars) {
       break;
     }
-    tail.unshift(line);
+    tail.push(line);
     used += line.length + 1;
   }
+  tail.reverse();
   const omitted = lines.length - head.length - tail.length;
   return [
     prefix,
@@ -181,9 +201,14 @@ export function formatTranscript(messages: unknown[], currentRequest: string): s
   ].join("\n");
 }
 
-function readTrigger(config: Record<string, unknown> | undefined, key: string, fallback: number) {
-  const value = config?.[key];
-  return typeof value === "number" ? value : fallback;
+function readTrigger(
+  live: Record<string, unknown> | undefined,
+  initial: Record<string, unknown> | undefined,
+  key: string,
+  fallback: number,
+) {
+  const value = live?.[key] !== undefined ? live[key] : initial?.[key];
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
 export default definePluginEntry({
@@ -192,13 +217,24 @@ export default definePluginEntry({
   description:
     "Reviews ongoing agent work on the session model or a separate review model and offers one short correction.",
   register(api) {
-    const everyToolCalls = readTrigger(api.pluginConfig, "everyToolCalls", 0);
-    const everyMs = readTrigger(api.pluginConfig, "everyMinutes", 20) * 60_000;
-    if (everyToolCalls === 0 && everyMs === 0) {
+    function readCurrentTriggers() {
+      const liveRaw = api.runtime.config.current().plugins?.entries?.advisor?.config;
+      const live = isRecord(liveRaw) ? liveRaw : undefined;
+      const everyTurns = readTrigger(live, api.pluginConfig, "everyTurns", 0);
+      const everyToolCalls = readTrigger(live, api.pluginConfig, "everyToolCalls", 0);
+      const everyMinutes = readTrigger(live, api.pluginConfig, "everyMinutes", 20);
+      return { everyTurns, everyToolCalls, everyMs: everyMinutes * 60_000 };
+    }
+
+    const initialTriggers = readCurrentTriggers();
+    if (
+      initialTriggers.everyTurns === 0 &&
+      initialTriggers.everyToolCalls === 0 &&
+      initialTriggers.everyMs === 0
+    ) {
       api.logger.warn(
-        "advisor: both everyToolCalls and everyMinutes are 0, so no reviews will run. Set either to a positive value.",
+        "advisor: everyTurns, everyToolCalls, and everyMinutes are all 0, so no reviews will run until a positive trigger is configured.",
       );
-      return;
     }
     const sessions = new Map<string, Session>();
     let scheduler: PluginServiceSchedulerV1 | undefined;
@@ -223,9 +259,13 @@ export default definePluginEntry({
         : "";
       const message = `${REVIEW_PREFIX}\n${guidance || DEFAULT_REVIEW_INSTRUCTIONS}\n${OUTPUT_CONTRACT}${previous}`;
       async function completeReview() {
+        if (run.sessionsSend === true) {
+          api.logger.info(`advisor: skipped review for session ${sessionKey}: sessions_send turn`);
+          return;
+        }
         const recent = await api.runtime.subagent.getSessionMessages({ sessionKey, limit: 300 });
         signal.throwIfAborted();
-        if (run.sessionsSend ?? isSessionsSendTurn(recent.messages)) {
+        if (run.sessionsSend === undefined && isSessionsSendTurn(recent.messages)) {
           api.logger.info(`advisor: skipped review for session ${sessionKey}: sessions_send turn`);
           return;
         }
@@ -297,12 +337,13 @@ export default definePluginEntry({
             api.logger.warn(`advisor: review skipped for session ${sessionKey}: ${skipped}`);
             return;
           }
+          const detail = formatErrorDetail(error);
           const reason =
             error instanceof Error && error.name === "TimeoutError"
               ? "timeout"
               : reviewModel
-                ? `review_model_failed (${reviewModel})`
-                : "fork_failed";
+                ? `review_model_failed (${reviewModel})${detail ? `: ${detail}` : ""}`
+                : `fork_failed${detail ? `: ${detail}` : ""}`;
           api.logger.warn(`advisor: review failed for session ${sessionKey}: ${reason}`);
         }
         return;
@@ -320,12 +361,21 @@ export default definePluginEntry({
         return;
       }
       const delivery = `${DELIVERY_PREFIX}\n\n${finding}`;
-      const steer = await api.session.workflow.steerActiveRun({
-        sessionKey,
-        text: delivery,
-        displayText: finding,
-        idempotencyKey: `advisor:${randomUUID()}`,
-      });
+      let steer: Awaited<ReturnType<typeof api.session.workflow.steerActiveRun>>;
+      try {
+        steer = await api.session.workflow.steerActiveRun({
+          sessionKey,
+          text: delivery,
+          displayText: finding,
+          idempotencyKey: `advisor:${randomUUID()}`,
+        });
+      } catch (error) {
+        const detail = formatErrorDetail(error);
+        api.logger.warn(
+          `advisor: failed to steer active run for session ${sessionKey}${detail ? `: ${detail}` : ""}`,
+        );
+        return;
+      }
       // Advice only ever joins the requester's own active run, under its permissions; a run that
       // already ended or a refused steer (for example prompt-injection policy) delivers nothing.
       if (steer.steered) {
@@ -345,7 +395,9 @@ export default definePluginEntry({
       if (!session || session.review || session.pending.size > 0 || !scheduler) {
         return;
       }
+      const { everyTurns, everyToolCalls, everyMs } = readCurrentTriggers();
       const due =
+        (everyTurns > 0 && session.turns >= everyTurns) ||
         (everyToolCalls > 0 && session.toolCalls >= everyToolCalls) ||
         (everyMs > 0 && Date.now() - session.since >= everyMs);
       if (!due) {
@@ -366,6 +418,7 @@ export default definePluginEntry({
             session.review = undefined;
             return;
           }
+          session.turns = 0;
           session.toolCalls = 0;
           session.since = Date.now();
           await review(run, session, cancel.signal).finally(() => {
@@ -375,6 +428,27 @@ export default definePluginEntry({
           });
         },
       });
+    }
+
+    function settleRoundAndMaybeReview(run: AdmittedRun, session: Session) {
+      if (session.pending.size === 0 && session.roundActive) {
+        session.turns += 1;
+        session.roundActive = false;
+      }
+      maybeReview(run);
+    }
+
+    function ensureSessionCapacity(): boolean {
+      if (sessions.size < MAX_SESSIONS) {
+        return true;
+      }
+      for (const [key, existing] of sessions) {
+        if (!existing.review && existing.pending.size === 0) {
+          sessions.delete(key);
+          return true;
+        }
+      }
+      return false;
     }
 
     function forget(reason: string, sessionKey?: string) {
@@ -455,26 +529,31 @@ export default definePluginEntry({
         }
         const phase = event.data.phase;
         if (event.stream === "lifecycle" && (phase === "end" || phase === "error")) {
-          if (event.data.aborted === true) {
-            forget("run_aborted", run.sessionKey);
-          } else {
-            // Advice can only steer an active run, so a review still in flight is moot.
-            cancelReview(sessions.get(run.sessionKey), "run_end");
-          }
+          // Advice can only steer an active run; release the session entry once the run finishes.
+          forget(event.data.aborted === true ? "run_aborted" : "run_end", run.sessionKey);
           return;
         }
         if (!run.armed || (event.stream === "lifecycle" && phase === "start")) {
           // Arm at lifecycle start or the run's first admitted event: CLI runtimes publish
           // lifecycle start before before_agent_reply admits the run, or not to plugins at all.
           const session = sessions.get(run.sessionKey);
-          // A new user turn makes advice about the previous one stale.
+          // A new user turn makes advice and counters from the previous turn stale.
           cancelReview(session, "new_user_turn");
+          sessions.delete(run.sessionKey);
+          ctx.setRunContext(RUN_CONTEXT_NAMESPACE, { ...run, armed: true });
+          if (!ensureSessionCapacity()) {
+            api.logger.warn(
+              `advisor: session capacity (${MAX_SESSIONS}) reached; skipping tracking for session ${run.sessionKey}`,
+            );
+            return;
+          }
           sessions.set(run.sessionKey, {
-            toolCalls: session?.toolCalls ?? 0,
+            turns: 0,
+            toolCalls: 0,
             since: run.startedAt,
+            roundActive: false,
             pending: new Set(),
           });
-          ctx.setRunContext(RUN_CONTEXT_NAMESPACE, { ...run, armed: true });
         }
         if (event.stream === "tool" && (phase === "start" || phase === "result")) {
           const session = sessions.get(run.sessionKey);
@@ -484,13 +563,17 @@ export default definePluginEntry({
           }
           // Codex native tools can report an early result; their item completion is authoritative.
           const native = typeof event.data.itemId === "string";
+          const nested = typeof event.data.parentToolCallId === "string";
           if (phase === "start") {
             session.pending.add(native ? `native:${toolCallId}` : toolCallId);
-            session.toolCalls += 1;
+            if (!nested) {
+              session.toolCalls += 1;
+              session.roundActive = true;
+            }
           } else if (!native) {
             session.pending.delete(toolCallId);
+            settleRoundAndMaybeReview(run, session);
           }
-          maybeReview(run);
         } else if (event.stream === "codex_app_server.item") {
           const session = sessions.get(run.sessionKey);
           const itemId = event.data.itemId;
@@ -503,7 +586,7 @@ export default definePluginEntry({
             // A raw call and its native child can share an ID; each settles on its own receipt.
             const raw = RAW_CODEX_OUTPUT_TYPES.has(String(event.data.type));
             session.pending.delete(`${raw ? "raw" : "native"}:${itemId}`);
-            maybeReview(run);
+            settleRoundAndMaybeReview(run, session);
           }
         }
       },

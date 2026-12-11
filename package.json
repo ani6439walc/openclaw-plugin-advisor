@@ -47,7 +47,6 @@
     "package.json",
     "openclaw.plugin.json",
     "dist",
-    "!dist/**/*.test.*",
     "!dist/**/*.map",
     "assets"
   ],
