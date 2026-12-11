@@ -36,8 +36,9 @@ references with values from your installation.
           "allowedModels": ["bifrost/gpt-6.2-sol"]
         },
         "config": {
-          "everyToolCalls": 0,
-          "everyMinutes": 20,
+          "everyTurns": 12,
+          "everyToolCalls": 16,
+          "everyMinutes": 5,
           "model": "bifrost/gpt-6.2-sol",
           "thinking": "low"
         }
@@ -52,20 +53,24 @@ and retain the reviewed agent as the credential owner. Include the configured
 model in `allowedModels`. An independent review failure is logged and ends that
 review without a session fork.
 
-| Setting              | Behavior                                                                                                                                     |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `everyToolCalls`     | Review after this many tool calls (0–1,000). The default of 0 disables the count trigger.                                                    |
-| `everyMinutes`       | Review after this many minutes of active work, checked at tool events (0–1,440, default 20). Set to 0 to disable the time trigger.           |
-| `reviewInstructions` | Guidance for recognizing work that has gone off course, up to 4,000 characters. Blank uses the built-in guidance.                            |
-| `model`              | Optional `provider/model` for independent reviews. Omit for the bundled session-fork behavior.                                               |
-| `thinking`           | Optional reasoning level for the independent model, from `off` through `ultra`, including `adaptive`. The session fork ignores this setting. |
+| Setting              | Behavior                                                                                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `everyTurns`         | Review after this many completed top-level tool rounds in a run (0–1,000, default 0/off). Races with `everyToolCalls` and `everyMinutes`; triggering resets all three. |
+| `everyToolCalls`     | Review after this many top-level tool calls in a run, excluding nested Code Mode calls (0–1,000, default 0/off). Races with `everyTurns` and `everyMinutes`.           |
+| `everyMinutes`       | Review after this many minutes of active work in a run, checked as tools settle (0–1,440, default 20; 0 disables). Races with `everyTurns` and `everyToolCalls`.       |
+| `reviewInstructions` | Guidance for recognizing work that has gone off course, up to 4,000 characters. Blank uses the built-in guidance.                                                      |
+| `model`              | Optional `provider/model` for independent reviews. Omit for the bundled session-fork behavior.                                                                         |
+| `thinking`           | Optional reasoning level for the independent model, from `off` through `ultra`, including `adaptive`. The session fork ignores this setting.                           |
 
-Changes to `model`, `thinking`, and `reviewInstructions` apply to the next review.
-Independent reviews skip turns routed via `sessions_send`. They send the current
-request (up to 6,000 characters), the first available user entry from the latest
-300 messages, and recent text and tool activity, all within 60,000 characters.
-Earlier instructions and long tool results may be absent. Logs include token
-usage, cancellation reasons, and whether a correction reached the run.
+Changes to `everyTurns`, `everyToolCalls`, `everyMinutes`, `model`, `thinking`,
+and `reviewInstructions` apply dynamically without restarting. Counters reset at
+each new user turn and are freed when a run ends. Independent reviews short-circuit
+turns routed via `sessions_send` before reading session history, deduplicate the
+current request inside the transcript, and send the current request (up to 6,000
+characters), the first available user entry from the latest 300 messages, and
+recent text and tool activity, all within 60,000 characters. Earlier instructions
+and long tool results may be absent. Logs include token usage, cancellation
+reasons, single-line failure details, and whether a correction reached the run.
 
 The independent review design is adapted from
 [OpenClaw PR #196242](https://github.com/openclaw/openclaw/pull/196242) at

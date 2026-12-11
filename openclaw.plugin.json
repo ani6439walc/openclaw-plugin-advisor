@@ -12,12 +12,25 @@
       "id": "reviews",
       "title": "Reviews",
       "order": 10,
-      "properties": ["everyToolCalls", "everyMinutes", "reviewInstructions", "model", "thinking"]
+      "properties": [
+        "everyTurns",
+        "everyToolCalls",
+        "everyMinutes",
+        "reviewInstructions",
+        "model",
+        "thinking"
+      ]
     }
   ],
   "configSchema": {
     "type": "object",
     "properties": {
+      "everyTurns": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000,
+        "default": 0
+      },
       "everyToolCalls": {
         "type": "integer",
         "minimum": 0,
@@ -47,13 +60,17 @@
     "additionalProperties": false
   },
   "uiHints": {
+    "everyTurns": {
+      "label": "Review every N tool rounds",
+      "help": "Review after this many completed top-level tool rounds in a run (0 turns this trigger off). Races with everyToolCalls and everyMinutes; whichever fires first resets all three counters."
+    },
     "everyToolCalls": {
       "label": "Review every N tool calls",
-      "help": "Also review after this many tool calls in a conversation. Default 0 (off)."
+      "help": "Review after this many top-level tool calls in a run (excludes nested Code Mode calls; 0 turns this trigger off). Races with everyTurns and everyMinutes; whichever fires first resets all three counters."
     },
     "everyMinutes": {
       "label": "Review every N minutes",
-      "help": "Review after this many minutes of agent work in a run, checked when a tool starts. 0 turns this trigger off."
+      "help": "Review after this many minutes of agent work in a run, checked when tools settle (0 turns this trigger off). Races with everyTurns and everyToolCalls; whichever fires first resets all three counters."
     },
     "reviewInstructions": {
       "label": "Review instructions",

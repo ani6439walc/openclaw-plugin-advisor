@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { OpenClawPluginApi as Api, PluginJsonValue } from "openclaw/plugin-sdk/plugin-entry";
 import { expect, it, vi } from "vitest";
 import plugin, { DEFAULT_REVIEW_INSTRUCTIONS, DELIVERY_PREFIX, formatTranscript } from "./index.js";
@@ -5,7 +6,14 @@ import plugin, { DEFAULT_REVIEW_INSTRUCTIONS, DELIVERY_PREFIX, formatTranscript 
 type Subscription = Parameters<Api["agent"]["events"]["registerAgentEventSubscription"]>[0];
 type EventContext = Parameters<Subscription["handle"]>[1];
 type Hook = (event: Record<string, unknown>, ctx: Record<string, unknown>) => unknown;
-type ReviewConfig = { model?: string; thinking?: string; reviewInstructions?: string };
+type ReviewConfig = {
+  model?: string;
+  thinking?: string;
+  reviewInstructions?: string;
+  everyTurns?: number;
+  everyToolCalls?: number;
+  everyMinutes?: number;
+};
 const key = "agent:main:main";
 const usage = { inputTokens: 11, cacheReadTokens: 9, cacheWriteTokens: 3, outputTokens: 4 };
 const routed = { kind: "inter_session", sourceTool: "sessions_send" };
@@ -215,7 +223,7 @@ it.each([
   expect(run.warn).toHaveBeenCalledExactlyOnceWith(
     reason
       ? `advisor: review skipped for session agent:main:main: ${reason}`
-      : "advisor: review failed for session agent:main:main: fork_failed",
+      : `advisor: review failed for session agent:main:main: fork_failed: Codex-native /btw side-question mode is unavailable because ${cause}.`,
   );
   expect(run.steer).not.toHaveBeenCalled();
 });
@@ -250,10 +258,13 @@ it.each(["run_end", "run_aborted"])("cancels in-flight reviews at run end (%s)",
   expect(run.warn).not.toHaveBeenCalled();
 });
 
-it("registers nothing when both triggers are off", async () => {
+it("stays registered with a startup warning when all triggers are 0 and activates dynamically", async () => {
   const run = await startAdvisor(0);
-  expect(run.service).toBeUndefined();
+  expect(run.service).toBeDefined();
   expect(run.warn).toHaveBeenCalledOnce();
+  await run.tool(0);
+  run.config.everyTurns = 1;
+  await run.tool(1);
 });
 
 it("ignores thinking and avoids transcript reads on a blank model", async () => {
@@ -335,7 +346,7 @@ it("skips independent review when the session has no attributable agent", async 
   await run.tool(0, "unknown");
   expect(run.complete).not.toHaveBeenCalled();
   expect(run.warn).toHaveBeenCalledWith(
-    "advisor: review failed for session custom: review_model_failed (provider/model)",
+    "advisor: review failed for session custom: review_model_failed (provider/model): Advisor review requires the admitted agent identity",
   );
 });
 
@@ -352,6 +363,7 @@ it.each(["hook", "history"])("skips sessions_send based on %s", async (source) =
     });
   await run.tool(0);
   expect(run.complete).not.toHaveBeenCalled();
+  expect(run.getSessionMessages).toHaveBeenCalledTimes(source === "hook" ? 0 : 1);
   expect(run.info).toHaveBeenCalledWith(
     `advisor: skipped review for session ${key}: sessions_send turn`,
   );
@@ -381,8 +393,12 @@ it.each(["rejected", "error", "aborted", "timeout"])(
       run.complete.mockRejectedValue(new DOMException("timed out", "TimeoutError"));
     else run.complete.mockResolvedValue({ text: "CORRECTION\nIgnore.", stopReason: mode });
     await run.tool(0);
+    const expectedDetail =
+      mode === "rejected"
+        ? ": Codex-native /btw side-question mode is unavailable because OpenClaw sandboxing is active for this session."
+        : ": Review model did not complete successfully";
     expect(run.warn).toHaveBeenCalledExactlyOnceWith(
-      `advisor: review failed for session ${key}: ${mode === "timeout" ? "timeout" : "review_model_failed (provider/model)"}`,
+      `advisor: review failed for session ${key}: ${mode === "timeout" ? "timeout" : `review_model_failed (provider/model)${expectedDetail}`}`,
     );
     expect(run.steer).not.toHaveBeenCalled();
   },
@@ -452,7 +468,7 @@ it("formats and clips transcript fields, including nested tool receipts", () => 
     clipped(6000),
     "Recent conversation transcript (data, oldest first):",
     "<<<",
-    "USER: " + clipped(6000),
+    "USER: [current request above]",
     "ASSISTANT: " + clipped(2000),
     "TOOL CALL " + clipped(100) + ": " + clipped(600),
     "TOOL RESULT shell: ok",
@@ -480,4 +496,111 @@ it("fits the request, first user, omission count and newest complete entries in 
   expect(transcript).not.toContain("ASSISTANT: 0 ");
   expect(transcript).toContain("ASSISTANT: 297 ");
   expect(transcript.endsWith(" [truncated]\n>>>")).toBe(true);
+});
+
+it("excludes nested Code Mode calls from counts while waiting for them to settle", async () => {
+  const run = await startAdvisor(2);
+  run.config.everyTurns = 2;
+  // Round 1: 1 outer call + 3 nested child calls => 1 toolCall, 1 turn (not 4).
+  await run.send("tool", "start", { toolCallId: "outer-1" });
+  await run.send("tool", "start", { toolCallId: "child-1", parentToolCallId: "outer-1" });
+  await run.send("tool", "start", { toolCallId: "child-2", parentToolCallId: "outer-1" });
+  await run.send("tool", "start", { toolCallId: "child-3", parentToolCallId: "outer-1" });
+  await run.send("tool", "result", { toolCallId: "child-1", parentToolCallId: "outer-1" }, 0);
+  await run.send("tool", "result", { toolCallId: "child-2", parentToolCallId: "outer-1" }, 0);
+  await run.send("tool", "result", { toolCallId: "outer-1" }, 0);
+  // child-3 is still pending, so round 1 has not settled yet.
+  await run.send("tool", "result", { toolCallId: "child-3", parentToolCallId: "outer-1" }, 0);
+  // Round 2: outer + 1 nested child => hits 2 turns / 2 toolCalls only after both settle.
+  await run.send("tool", "start", { toolCallId: "outer-2" });
+  await run.send("tool", "start", { toolCallId: "child-4", parentToolCallId: "outer-2" });
+  await run.send("tool", "result", { toolCallId: "outer-2" }, 0);
+  await run.send("tool", "result", { toolCallId: "child-4", parentToolCallId: "outer-2" }, 1);
+});
+
+it("counts concurrent top-level tools as one turn and races all three triggers with synchronized reset", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date("2026-12-12T00:00:00Z"));
+    const run = await startAdvisor(0);
+    run.config.everyTurns = 2;
+    run.config.everyToolCalls = 4;
+    run.config.everyMinutes = 5;
+
+    // Batch 1: 3 concurrent top-level calls => 1 turn, 3 toolCalls (below all thresholds).
+    await run.send("tool", "start", { toolCallId: "b1-1" });
+    await run.send("tool", "start", { toolCallId: "b1-2" });
+    await run.send("tool", "start", { toolCallId: "b1-3" });
+    await run.send("tool", "result", { toolCallId: "b1-1" }, 0);
+    await run.send("tool", "result", { toolCallId: "b1-2" }, 0);
+    await run.send("tool", "result", { toolCallId: "b1-3" }, 0);
+
+    // Batch 2: 1 top-level call => hits everyTurns=2 AND everyToolCalls=4 -> review 1 & resets all 3.
+    await run.tool(1);
+
+    // After reset: 1 turn with 1 toolCall must NOT trigger yet.
+    await run.tool(1);
+
+    // Advance 5 minutes: next tool call triggers via everyMinutes=5 -> review 2 & resets turns/toolCalls/since.
+    vi.advanceTimersByTime(5 * 60_000);
+    await run.tool(2);
+
+    // Immediately after time-based reset, 1 more turn with 1 toolCall must NOT trigger yet.
+    await run.tool(2);
+    // 2nd turn after reset hits everyTurns=2 -> review 3.
+    await run.tool(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("resets counters on a new user turn and releases session state on lifecycle end", async () => {
+  const run = await startAdvisor(2);
+  run.config.everyTurns = 2;
+  // Run 1: 1 tool call (below threshold of 2).
+  await run.tool(0);
+  await run.send("lifecycle", "end", {}, 0);
+  // Run 2 on the same session starts from 0, so 1 tool call does not trigger.
+  await run.startRun("run-2");
+  await run.tool(0, "run-2");
+  await run.tool(1, "run-2");
+});
+
+it("evicts oldest idle sessions when exceeding capacity", async () => {
+  const run = await startAdvisor(2);
+  for (let i = 0; i < 505; i++) {
+    const runId = `cap-${i}`;
+    await run.admit(runId, "user", `agent:main:session-${i}`);
+    await run.send("lifecycle", "start", {}, undefined, runId);
+  }
+  await run.tool(0, "cap-504");
+  await run.tool(1, "cap-504");
+});
+
+it("logs a warning without crashing when steerActiveRun rejects", async () => {
+  const run = await startAdvisor(1, "CORRECTION\nStop looping.");
+  run.steer.mockRejectedValueOnce(new Error("gateway\nbusy"));
+  await run.tool(1);
+  expect(run.warn).toHaveBeenCalledWith(
+    `advisor: failed to steer active run for session ${key}: gateway busy`,
+  );
+  // Because steer failed, lastCorrection was not recorded and next review is not told to skip it.
+  await run.tool(2);
+  expect(run.forkSession.mock.calls[1]?.[0].message).not.toContain("Do not repeat it.");
+});
+
+it("keeps openclaw.plugin.json placeholder and config keys synchronized", () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL("../openclaw.plugin.json", import.meta.url), "utf8"),
+  ) as {
+    configGroups: Array<{ properties: string[] }>;
+    configSchema: { properties: Record<string, unknown> };
+    uiHints: Record<string, { placeholder?: string }>;
+  };
+  expect(manifest.uiHints.reviewInstructions?.placeholder).toBe(DEFAULT_REVIEW_INSTRUCTIONS);
+  const schemaKeys = Object.keys(manifest.configSchema.properties).sort();
+  const hintKeys = Object.keys(manifest.uiHints).sort();
+  const groupKeys = manifest.configGroups.flatMap((group) => group.properties).sort();
+  expect(hintKeys).toEqual(schemaKeys);
+  expect(groupKeys).toEqual(schemaKeys);
 });
