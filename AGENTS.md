@@ -29,6 +29,12 @@ and session-fork baseline is `afd3e8d9ad80d405bd9e8333deb92cacfea60225`.
 The independent review design comes from [OpenClaw PR #196242][review-pr] at
 `cfd89afbe771bfdbc69cf5c7be203a2cd85e327f`.
 
+Upstream was checked on 2026-12-15 against OpenClaw `v2026.12.11`. The latest
+[Advisor directory commit][upstream-update], `88709b2cf3`, aligns version metadata
+and leaves runtime behavior unchanged. [Issue #184787][review-issue] was closed
+as `NOT_PLANNED` on 2026-12-06 after inactivity. The independent review PR
+remains open, so this plugin retains the local fork.
+
 1. On each OpenClaw or Advisor upgrade, check `openclaw/openclaw`
    `extensions/advisor` for new releases or commits.
 2. Review any upstream changes against the recorded baseline using the directory
@@ -38,6 +44,8 @@ The independent review design comes from [OpenClaw PR #196242][review-pr] at
    or PR. Update the README too wherever it records that baseline.
 
 [upstream]: https://github.com/openclaw/openclaw/tree/afd3e8d9ad80d405bd9e8333deb92cacfea60225/extensions/advisor
+[upstream-update]: https://github.com/openclaw/openclaw/commit/88709b2cf3
+[review-issue]: https://github.com/openclaw/openclaw/issues/184787
 [review-pr]: https://github.com/openclaw/openclaw/pull/196242
 
 ## Local verification
