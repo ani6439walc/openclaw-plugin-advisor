@@ -1,4 +1,4 @@
-# Advisor for OpenClaw 2026.12.11
+# Advisor for OpenClaw 2026.12.12
 
 Advisor watches user-triggered agent work, including subagent runs. When a review
 is due, it waits for outstanding tools to finish. A reviewer can reply
@@ -76,10 +76,16 @@ The independent review design is adapted from
 [OpenClaw PR #196242](https://github.com/openclaw/openclaw/pull/196242) at
 `cfd89afbe771bfdbc69cf5c7be203a2cd85e327f`. The lifecycle and fork behavior
 follow upstream Advisor at `afd3e8d9ad80d405bd9e8333deb92cacfea60225`.
-The upstream Advisor shipped with OpenClaw `v2026.12.11` at
-[`88709b2cf3`](https://github.com/openclaw/openclaw/commit/88709b2cf3) updates
-version metadata while preserving that runtime behavior. PR #196242 remains
-open, so this plugin continues to provide the independent review fork.
+PR #196242 remains open, so this plugin continues to provide the independent
+review fork.
+
+The release preparation commit
+[`3315a97d28`](https://github.com/openclaw/openclaw/commit/3315a97d28768efa154ca4775a20af0a34f209fe)
+updates only Advisor's version metadata. The OpenClaw `v2026.12.12` tag also
+includes [`52fb43e8`](https://github.com/openclaw/openclaw/commit/52fb43e8990c74d91a4f6fd39cad5cc152e8e376),
+which schedules a timer that can trigger a review during an active run even if
+no further tool event arrives. This fork still checks elapsed time at tool
+settlement. Porting the timer is deferred to a separate PR.
 
 ## Local verification
 
