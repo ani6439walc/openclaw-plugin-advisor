@@ -30,12 +30,21 @@ The independent review design comes from [OpenClaw PR #196242][review-pr] at
 `cfd89afbe771bfdbc69cf5c7be203a2cd85e327f`.
 
 The last reviewed baseline is [OpenClaw v2026.12.18][aligned] at tag commit
-`1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9`. The three Advisor commits since
-`v2026.12.15` update release version metadata only.
-The earlier `v2026.12.12` tag includes [`52fb43e8`][upstream-timer],
-which schedules a timer that can trigger a review during an active run even if
-no further tool event arrives. This fork still checks elapsed time at tool
-settlement. Porting the timer is deferred to a separate PR.
+`1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9`.
+
+The tag-to-tag diff of upstream `extensions/advisor` from
+`v2026.12.15` (`5a832c27`) to `v2026.12.18` (`1cb84450`) introduces
+`RunContext`, whose `skip` flag excludes heartbeat and cron runs. Internal
+handoffs and wakes after background commands can resume the task, and `endRun`
+keeps its clock running between runs. The plugin-wide `reviewInFlight` lock
+allows one review at a time across sessions. The upstream README and plugin
+manifest describe `everyMinutes` as elapsed task time, including waits, with
+reviews running during active work.
+
+This release retains the fork's run-based behavior. It checks elapsed time at
+tool settlement, and the upstream task changes and timer remain deferred. The
+[`52fb43e8` timer][upstream-timer], included in `v2026.12.12`, can trigger a
+review during an active run without a subsequent tool event.
 
 [Issue #184787][review-issue] was closed as `NOT_PLANNED` on 2026-12-06 after
 inactivity. The independent review PR remains open, so this plugin retains
