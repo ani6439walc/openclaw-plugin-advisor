@@ -29,10 +29,9 @@ and session-fork baseline is `afd3e8d9ad80d405bd9e8333deb92cacfea60225`.
 The independent review design comes from [OpenClaw PR #196242][review-pr] at
 `cfd89afbe771bfdbc69cf5c7be203a2cd85e327f`.
 
-The last reviewed baseline is [OpenClaw v2026.12.15][aligned] at tag commit
-`5a832c27afe8ceb5d5b6b5c215d6f2199bf7d7a8`. The [stable release preparation][upstream-update]
-(`caaeeebb79`) updates Advisor's version metadata. The other Advisor change
-since `v2026.12.12`, [`7fa009bad5`][upstream-comments], updates source comments.
+The last reviewed baseline is [OpenClaw v2026.12.18][aligned] at tag commit
+`1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9`. The three Advisor commits since
+`v2026.12.15` update release version metadata only.
 The earlier `v2026.12.12` tag includes [`52fb43e8`][upstream-timer],
 which schedules a timer that can trigger a review during an active run even if
 no further tool event arrives. This fork still checks elapsed time at tool
@@ -51,9 +50,7 @@ the local fork.
    or PR. Update the README too wherever it records that baseline.
 
 [upstream]: https://github.com/openclaw/openclaw/tree/afd3e8d9ad80d405bd9e8333deb92cacfea60225/extensions/advisor
-[aligned]: https://github.com/openclaw/openclaw/tree/5a832c27afe8ceb5d5b6b5c215d6f2199bf7d7a8/extensions/advisor
-[upstream-update]: https://github.com/openclaw/openclaw/commit/caaeeebb79
-[upstream-comments]: https://github.com/openclaw/openclaw/commit/7fa009bad5
+[aligned]: https://github.com/openclaw/openclaw/tree/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/extensions/advisor
 [upstream-timer]: https://github.com/openclaw/openclaw/commit/52fb43e8990c74d91a4f6fd39cad5cc152e8e376
 [review-issue]: https://github.com/openclaw/openclaw/issues/184787
 [review-pr]: https://github.com/openclaw/openclaw/pull/196242
