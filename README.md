@@ -1,4 +1,4 @@
-# Advisor for OpenClaw 2026.12.15
+# Advisor for OpenClaw 2026.12.18
 
 Advisor watches user-triggered agent work, including subagent runs. When a review
 is due, it waits for outstanding tools to finish. A reviewer can reply
@@ -80,13 +80,22 @@ PR #196242 remains open, so this plugin continues to provide the independent
 review fork.
 
 The last reviewed baseline is
-[OpenClaw v2026.12.15](https://github.com/openclaw/openclaw/tree/5a832c27afe8ceb5d5b6b5c215d6f2199bf7d7a8/extensions/advisor).
-The [stable release preparation](https://github.com/openclaw/openclaw/commit/caaeeebb79)
-updates Advisor's version metadata. The other Advisor change since `v2026.12.12`
-updates source comments. The earlier tag includes [`52fb43e8`](https://github.com/openclaw/openclaw/commit/52fb43e8990c74d91a4f6fd39cad5cc152e8e376),
-which schedules a timer that can trigger a review during an active run even if
-no further tool event arrives. This fork still checks elapsed time at tool
-settlement. Porting the timer is deferred to a separate PR.
+[OpenClaw v2026.12.18](https://github.com/openclaw/openclaw/tree/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/extensions/advisor).
+
+The tag-to-tag diff of upstream `extensions/advisor` from
+`v2026.12.15` (`5a832c27`) to `v2026.12.18` (`1cb84450`) introduces
+`RunContext`, whose `skip` flag excludes heartbeat and cron runs. Internal
+handoffs and wakes after background commands can resume the task, and `endRun`
+keeps its clock running between runs. The plugin-wide `reviewInFlight` lock
+allows one review at a time across sessions. The upstream README and plugin
+manifest describe `everyMinutes` as elapsed task time, including waits, with
+reviews running during active work.
+
+This release retains the fork's run-based behavior. It checks elapsed time at
+tool settlement, and the upstream task changes and timer remain deferred. The
+[`52fb43e8` timer](https://github.com/openclaw/openclaw/commit/52fb43e8990c74d91a4f6fd39cad5cc152e8e376),
+included in `v2026.12.12`, can trigger a review during an active run without a
+subsequent tool event.
 
 ## Local verification
 
