@@ -29,10 +29,18 @@ and session-fork baseline is `afd3e8d9ad80d405bd9e8333deb92cacfea60225`.
 The independent review design comes from [OpenClaw PR #196242][review-pr] at
 `cfd89afbe771bfdbc69cf5c7be203a2cd85e327f`.
 
-The last reviewed baseline is [OpenClaw v2026.12.18][aligned] at tag commit
-`1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9`.
+The last reviewed baseline is [OpenClaw v2026.12.21][aligned] at tag commit
+`65b513ad40242d1357f02104f3d2a30d1681f6d6`.
 
-The tag-to-tag diff of upstream `extensions/advisor` from
+Between `v2026.12.18` and `v2026.12.21`, upstream changed `README.md`,
+`index.test.ts`, `index.ts`, and `package.json`. It now handles
+`SessionForkContextLimitError` through `contextBlocked` and `contextGeneration`,
+clears the block via `onHistoryChanged` after compaction or reset, and recognizes
+a `DOMException` named `TimeoutError`. The fork continues to use
+`api.runtime.llm.complete` for independent review and defers the upstream
+session-fork and timer changes.
+
+The previous tag-to-tag diff of upstream `extensions/advisor` from
 `v2026.12.15` (`5a832c27`) to `v2026.12.18` (`1cb84450`) introduces
 `RunContext`, whose `skip` flag excludes heartbeat and cron runs. Internal
 handoffs and wakes after background commands can resume the task, and `endRun`
@@ -59,7 +67,7 @@ the local fork.
    or PR. Update the README too wherever it records that baseline.
 
 [upstream]: https://github.com/openclaw/openclaw/tree/afd3e8d9ad80d405bd9e8333deb92cacfea60225/extensions/advisor
-[aligned]: https://github.com/openclaw/openclaw/tree/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/extensions/advisor
+[aligned]: https://github.com/openclaw/openclaw/tree/65b513ad40242d1357f02104f3d2a30d1681f6d6/extensions/advisor
 [upstream-timer]: https://github.com/openclaw/openclaw/commit/52fb43e8990c74d91a4f6fd39cad5cc152e8e376
 [review-issue]: https://github.com/openclaw/openclaw/issues/184787
 [review-pr]: https://github.com/openclaw/openclaw/pull/196242

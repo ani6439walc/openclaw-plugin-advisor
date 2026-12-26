@@ -1,4 +1,4 @@
-# Advisor for OpenClaw 2026.12.18
+# Advisor for OpenClaw 2026.12.21
 
 Advisor watches user-triggered agent work, including subagent runs. When a review
 is due, it waits for outstanding tools to finish. A reviewer can reply
@@ -80,9 +80,17 @@ PR #196242 remains open, so this plugin continues to provide the independent
 review fork.
 
 The last reviewed baseline is
-[OpenClaw v2026.12.18](https://github.com/openclaw/openclaw/tree/1cb84450d50ab14ed2bc8cdb3833eebf3a4d0da9/extensions/advisor).
+[OpenClaw v2026.12.21](https://github.com/openclaw/openclaw/tree/65b513ad40242d1357f02104f3d2a30d1681f6d6/extensions/advisor).
 
-The tag-to-tag diff of upstream `extensions/advisor` from
+Between `v2026.12.18` and `v2026.12.21`, upstream changed `README.md`,
+`index.test.ts`, `index.ts`, and `package.json`. It now handles
+`SessionForkContextLimitError` through `contextBlocked` and `contextGeneration`,
+clears the block via `onHistoryChanged` after compaction or reset, and recognizes
+a `DOMException` named `TimeoutError`. The fork continues to use
+`api.runtime.llm.complete` for independent review and defers the upstream
+session-fork and timer changes.
+
+The previous tag-to-tag diff of upstream `extensions/advisor` from
 `v2026.12.15` (`5a832c27`) to `v2026.12.18` (`1cb84450`) introduces
 `RunContext`, whose `skip` flag excludes heartbeat and cron runs. Internal
 handoffs and wakes after background commands can resume the task, and `endRun`
