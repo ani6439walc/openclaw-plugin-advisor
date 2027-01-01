@@ -29,10 +29,10 @@ and session-fork baseline is `afd3e8d9ad80d405bd9e8333deb92cacfea60225`.
 The independent review design comes from [OpenClaw PR #196242][review-pr] at
 `cfd89afbe771bfdbc69cf5c7be203a2cd85e327f`.
 
-The last reviewed baseline is [OpenClaw v2026.12.21][aligned] at tag commit
-`65b513ad40242d1357f02104f3d2a30d1681f6d6`.
+The last reviewed baseline is [OpenClaw v2026.12.27][aligned] at tag commit
+`b93f6a2acf78c6d9ade22814545d6303f463cdae`.
 
-Between `v2026.12.18` and `v2026.12.21`, upstream changed `README.md`,
+Between `v2026.12.21` and `v2026.12.27`, upstream `extensions/advisor` changed only release version metadata (zero functional code changes). Previously, between `v2026.12.18` and `v2026.12.21`, upstream changed `README.md`,
 `index.test.ts`, `index.ts`, and `package.json`. It now handles
 `SessionForkContextLimitError` through `contextBlocked` and `contextGeneration`,
 clears the block via `onHistoryChanged` after compaction or reset, and recognizes
@@ -67,7 +67,7 @@ the local fork.
    or PR. Update the README too wherever it records that baseline.
 
 [upstream]: https://github.com/openclaw/openclaw/tree/afd3e8d9ad80d405bd9e8333deb92cacfea60225/extensions/advisor
-[aligned]: https://github.com/openclaw/openclaw/tree/65b513ad40242d1357f02104f3d2a30d1681f6d6/extensions/advisor
+[aligned]: https://github.com/openclaw/openclaw/tree/b93f6a2acf78c6d9ade22814545d6303f463cdae/extensions/advisor
 [upstream-timer]: https://github.com/openclaw/openclaw/commit/52fb43e8990c74d91a4f6fd39cad5cc152e8e376
 [review-issue]: https://github.com/openclaw/openclaw/issues/184787
 [review-pr]: https://github.com/openclaw/openclaw/pull/196242

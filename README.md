@@ -1,4 +1,4 @@
-# Advisor for OpenClaw 2026.12.21
+# Advisor for OpenClaw 2026.12.27
 
 Advisor watches user-triggered agent work, including subagent runs. When a review
 is due, it waits for outstanding tools to finish. A reviewer can reply
@@ -80,9 +80,9 @@ PR #196242 remains open, so this plugin continues to provide the independent
 review fork.
 
 The last reviewed baseline is
-[OpenClaw v2026.12.21](https://github.com/openclaw/openclaw/tree/65b513ad40242d1357f02104f3d2a30d1681f6d6/extensions/advisor).
+[OpenClaw v2026.12.27](https://github.com/openclaw/openclaw/tree/b93f6a2acf78c6d9ade22814545d6303f463cdae/extensions/advisor).
 
-Between `v2026.12.18` and `v2026.12.21`, upstream changed `README.md`,
+Between `v2026.12.21` and `v2026.12.27`, upstream `extensions/advisor` changed only release version metadata (zero functional code changes). Previously, between `v2026.12.18` and `v2026.12.21`, upstream changed `README.md`,
 `index.test.ts`, `index.ts`, and `package.json`. It now handles
 `SessionForkContextLimitError` through `contextBlocked` and `contextGeneration`,
 clears the block via `onHistoryChanged` after compaction or reset, and recognizes
